@@ -1,53 +1,32 @@
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { Search, Trophy, Users, Calendar, Loader2 } from "lucide-react";
+import { format } from "date-fns";
+
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Search, Trophy, Users, Calendar } from "lucide-react";
-import { Link } from "react-router-dom";
-import { useState } from "react";
+import { supabase } from "@/integrations/supabase/client";
 
 const Tournaments = () => {
   const [searchQuery, setSearchQuery] = useState("");
 
-  const tournaments = [
-    {
-      id: 1,
-      name: "Spring Championship 2024",
-      location: "New York Chess Club",
-      players: 64,
-      rounds: 7,
-      date: "March 15-17, 2024",
-      status: "Completed",
+  // Fetch tournaments from Supabase
+  const { data: tournaments, isLoading, error } = useQuery({
+    queryKey: ["tournaments"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("tournaments")
+        .select("*")
+        .order("start_date", { ascending: false });
+      
+      if (error) throw error;
+      return data;
     },
-    {
-      id: 2,
-      name: "City Open Tournament",
-      location: "Downtown Arena",
-      players: 128,
-      rounds: 9,
-      date: "April 5-7, 2024",
-      status: "In Progress",
-    },
-    {
-      id: 3,
-      name: "Regional Masters Cup",
-      location: "Grand Hotel",
-      players: 32,
-      rounds: 5,
-      date: "May 10-12, 2024",
-      status: "Upcoming",
-    },
-    {
-      id: 4,
-      name: "Winter Classic 2023",
-      location: "Central Chess Hall",
-      players: 96,
-      rounds: 7,
-      date: "December 8-10, 2023",
-      status: "Completed",
-    },
-  ];
+  });
 
-  const getStatusColor = (status: string) => {
+  const getStatusColor = (status: string | null) => {
     switch (status) {
       case "Completed":
         return "text-muted-foreground";
@@ -60,13 +39,27 @@ const Tournaments = () => {
     }
   };
 
+  // Client-side filtering
+  const filteredTournaments = tournaments?.filter((t) =>
+    t.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    t.location.toLowerCase().includes(searchQuery.toLowerCase())
+  );
+
   return (
     <div className="min-h-screen bg-background">
       <div className="max-w-6xl mx-auto px-4 py-6 sm:py-8">
         {/* Header */}
-        <div className="mb-6 sm:mb-8">
-          <h1 className="text-3xl sm:text-4xl font-bold mb-2 sm:mb-4">Tournaments</h1>
-          <p className="text-sm sm:text-base text-muted-foreground">Browse all chess tournaments</p>
+        <div className="mb-6 sm:mb-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <div>
+            <h1 className="text-3xl sm:text-4xl font-bold mb-2">Tournaments</h1>
+            <p className="text-sm sm:text-base text-muted-foreground">Browse all chess tournaments</p>
+          </div>
+          <Link to="/tournaments/new">
+            <Button className="w-full sm:w-auto">
+              <Trophy className="mr-2 h-4 w-4" />
+              Create Tournament
+            </Button>
+          </Link>
         </div>
 
         {/* Search and Filter */}
@@ -83,9 +76,23 @@ const Tournaments = () => {
           <Button variant="outline" className="w-full sm:w-auto text-sm sm:text-base">Filter</Button>
         </div>
 
+        {/* Loading State */}
+        {isLoading && (
+          <div className="flex justify-center py-12">
+            <Loader2 className="h-8 w-8 animate-spin text-accent" />
+          </div>
+        )}
+
+        {/* Error State */}
+        {error && (
+          <div className="text-center text-destructive py-12">
+            Failed to load tournaments. Please try again later.
+          </div>
+        )}
+
         {/* Tournament List */}
         <div className="space-y-3 sm:space-y-4">
-          {tournaments.map((tournament) => (
+          {filteredTournaments?.map((tournament) => (
             <Link key={tournament.id} to={`/tournament/${tournament.id}`}>
               <Card className="p-4 sm:p-6 hover:shadow-lg transition-shadow cursor-pointer">
                 <div className="flex flex-col sm:flex-row items-start justify-between gap-4">
@@ -99,14 +106,15 @@ const Tournaments = () => {
                       <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 sm:gap-6 text-xs sm:text-sm">
                         <div className="flex items-center gap-2">
                           <Calendar className="h-4 w-4 text-muted-foreground flex-shrink-0" />
-                          <span className="truncate">{tournament.date}</span>
+                          <span className="truncate">
+                            {format(newZSate(tournament.start_date), "MMM d, yyyy")}
+                          </span>
                         </div>
                         <div className="flex items-center gap-2">
                           <Users className="h-4 w-4 text-muted-foreground flex-shrink-0" />
-                          <span>{tournament.players} players</span>
+                          {/* Note: We currently don't track player count in DB, using rounds as placeholder or static */}
+                          <span>{tournament.rounds} Rounds</span>
                         </div>
-                        <span className="hidden sm:inline">•</span>
-                        <span>{tournament.rounds} rounds</span>
                       </div>
                     </div>
                   </div>
@@ -117,10 +125,21 @@ const Tournaments = () => {
               </Card>
             </Link>
           ))}
+          
+          {!isLoading && filteredTournaments?.length === 0 && (
+            <div className="text-center py-12 text-muted-foreground">
+              No tournaments found matching your search.
+            </div>
+          )}
         </div>
       </div>
     </div>
   );
 };
+
+// Helper for date parsing safely
+function newZSate(dateStr: string) {
+  return new Date(dateStr);
+}
 
 export default Tournaments;

@@ -1,40 +1,79 @@
 import { useParams, Link } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { format } from "date-fns";
+import { Trophy, Users, Calendar, MapPin, ArrowLeft, Loader2, PlusCircle } from "lucide-react";
+
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Trophy, Users, Calendar, MapPin, ArrowLeft } from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
 
 const TournamentDetail = () => {
   const { id } = useParams();
 
-  // Mock data - will be replaced with real data
-  const tournament = {
-    name: "Spring Championship 2024",
-    location: "New York Chess Club",
-    address: "123 Chess Ave, New York, NY 10001",
-    date: "March 15-17, 2024",
-    players: 64,
-    rounds: 7,
-    timeControl: "90 minutes + 30 seconds increment",
-    arbiter: "John Smith",
-    status: "Completed",
-  };
+  // 1. Fetch Tournament Details
+  const { data: tournament, isLoading: isLoadingTournament } = useQuery({
+    queryKey: ["tournament", id],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("tournaments")
+        .select("*")
+        .eq("id", Number(id))
+        .single();
+      
+      if (error) throw error;
+      return data;
+    },
+  });
 
-  const rounds = [
-    { round: 1, date: "March 15", games: 32 },
-    { round: 2, date: "March 15", games: 32 },
-    { round: 3, date: "March 16", games: 32 },
-    { round: 4, date: "March 16", games: 32 },
-    { round: 5, date: "March 17", games: 32 },
-    { round: 6, date: "March 17", games: 32 },
-    { round: 7, date: "March 17", games: 32 },
-  ];
+  // 2. Fetch Games linked to this Tournament
+  const { data: games, isLoading: isLoadingGames } = useQuery({
+    queryKey: ["tournament-games", id],
+    queryFn: async () => {
+      // We join the 'players' table twice to get white and black player names
+      // Syntax: relationship_name:foreign_key(columns)
+      const { data, error } = await supabase
+        .from("games")
+        .select(`
+          *,
+          white:players!games_white_player_id_fkey(name, rating),
+          black:players!games_black_player_id_fkey(name, rating)
+        `)
+        .eq("tournament_id", Number(id))
+        .order("round_number", { ascending: true });
 
-  const recentGames = [
-    { id: 1, white: "Magnus Carlsen", black: "Fabiano Caruana", result: "1-0", round: 7 },
-    { id: 2, white: "Hikaru Nakamura", black: "Ding Liren", result: "½-½", round: 7 },
-    { id: 3, white: "Ian Nepomniachtchi", black: "Alireza Firouzja", result: "0-1", round: 7 },
-  ];
+      if (error) throw error;
+      return data;
+    },
+    enabled: !!id, // Only run if we have an ID
+  });
+
+  if (isLoadingTournament || isLoadingGames) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background">
+        <Loader2 className="h-8 w-8 animate-spin text-accent" />
+      </div>
+    );
+  }
+
+  if (!tournament) {
+    return <div className="min-h-screen flex items-center justify-center">Tournament not found</div>;
+  }
+
+  // Calculate rounds for the "Rounds" tab view
+  const roundsMap = new Map();
+  games?.forEach((game) => {
+    if (!roundsMap.has(game.round_number)) {
+      roundsMap.set(game.round_number, { count: 0, date: game.date });
+    }
+    roundsMap.get(game.round_number).count++;
+  });
+  
+  const rounds = Array.from(roundsMap.entries()).map(([round, info]) => ({
+    round,
+    count: info.count,
+    date: info.date
+  })).sort((a, b) => a.round - b.round);
 
   return (
     <div className="min-h-screen bg-background">
@@ -54,7 +93,9 @@ const TournamentDetail = () => {
               <Trophy className="h-10 sm:h-12 w-10 sm:w-12 text-accent" />
             </div>
             <div className="flex-1 min-w-0">
-              <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold mb-2 sm:mb-3 break-words">{tournament.name}</h1>
+              <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold mb-2 sm:mb-3 break-words">
+                {tournament.name}
+              </h1>
               <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2 sm:gap-4 text-sm sm:text-base text-muted-foreground">
                 <div className="flex items-center gap-2">
                   <MapPin className="h-4 w-4 flex-shrink-0" />
@@ -62,26 +103,34 @@ const TournamentDetail = () => {
                 </div>
                 <div className="flex items-center gap-2">
                   <Calendar className="h-4 w-4 flex-shrink-0" />
-                  <span className="truncate">{tournament.date}</span>
+                  <span className="truncate">
+                    {format(new Date(tournament.start_date), "MMM d")} - {format(new Date(tournament.end_date), "MMM d, yyyy")}
+                  </span>
                 </div>
                 <div className="flex items-center gap-2">
                   <Users className="h-4 w-4 flex-shrink-0" />
-                  <span>{tournament.players} players</span>
+                  {/* Static placeholder or calculated from unique player IDs in games */}
+                  <span>{games ? new Set(games.map(g => g.white_player_id).concat(games.map(g => g.black_player_id))).size : 0} players</span>
                 </div>
               </div>
             </div>
-            <Button className="w-full sm:w-auto text-sm sm:text-base">Upload Game</Button>
+            <Link to={`/upload?tournamentId=${tournament.id}`}>
+              <Button className="w-full sm:w-auto text-sm sm:text-base gap-2">
+                <PlusCircle className="h-4 w-4" />
+                Upload Game
+              </Button>
+            </Link>
           </div>
 
           {/* Info Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
             <Card className="p-3 sm:p-4">
               <div className="text-xs sm:text-sm text-muted-foreground mb-1">Time Control</div>
-              <div className="font-semibold text-sm sm:text-base">{tournament.timeControl}</div>
+              <div className="font-semibold text-sm sm:text-base">{tournament.time_control || "N/A"}</div>
             </Card>
             <Card className="p-3 sm:p-4">
               <div className="text-xs sm:text-sm text-muted-foreground mb-1">Chief Arbiter</div>
-              <div className="font-semibold text-sm sm:text-base">{tournament.arbiter}</div>
+              <div className="font-semibold text-sm sm:text-base">{tournament.arbiter || "N/A"}</div>
             </Card>
             <Card className="p-3 sm:p-4">
               <div className="text-xs sm:text-sm text-muted-foreground mb-1">Status</div>
@@ -91,48 +140,68 @@ const TournamentDetail = () => {
         </div>
 
         {/* Content Tabs */}
-        <Tabs defaultValue="rounds" className="w-full">
+        <Tabs defaultValue="games" className="w-full">
           <TabsList className="mb-4 sm:mb-6 w-full overflow-x-auto">
-            <TabsTrigger value="rounds" className="text-xs sm:text-sm">Rounds</TabsTrigger>
             <TabsTrigger value="games" className="text-xs sm:text-sm">All Games</TabsTrigger>
+            <TabsTrigger value="rounds" className="text-xs sm:text-sm">Rounds</TabsTrigger>
             <TabsTrigger value="standings" className="text-xs sm:text-sm">Standings</TabsTrigger>
           </TabsList>
 
           <TabsContent value="rounds">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
-              {rounds.map((round) => (
-                <Card key={round.round} className="p-4 sm:p-6 hover:shadow-lg transition-shadow cursor-pointer">
-                  <h3 className="text-lg sm:text-xl font-semibold mb-2">Round {round.round}</h3>
-                  <div className="text-xs sm:text-sm text-muted-foreground mb-2 sm:mb-3">{round.date}</div>
-                  <div className="text-sm sm:text-base">{round.games} games</div>
-                </Card>
-              ))}
+              {rounds.length === 0 ? (
+                <div className="col-span-full text-center text-muted-foreground py-8">No rounds data available yet.</div>
+              ) : (
+                rounds.map((r) => (
+                  <Card key={r.round} className="p-4 sm:p-6 hover:shadow-lg transition-shadow">
+                    <h3 className="text-lg sm:text-xl font-semibold mb-2">Round {r.round}</h3>
+                    <div className="text-xs sm:text-sm text-muted-foreground mb-2 sm:mb-3">
+                      {r.date ? format(new Date(r.date), "MMMM d, yyyy") : "Date N/A"}
+                    </div>
+                    <div className="text-sm sm:text-base">{r.count} games played</div>
+                  </Card>
+                ))
+              )}
             </div>
           </TabsContent>
 
           <TabsContent value="games">
             <Card className="p-4 sm:p-6">
-              <h3 className="text-lg sm:text-xl font-semibold mb-3 sm:mb-4">Recent Games</h3>
+              <h3 className="text-lg sm:text-xl font-semibold mb-3 sm:mb-4">Tournament Games</h3>
               <div className="space-y-2 sm:space-y-3">
-                {recentGames.map((game) => (
-                  <Link key={game.id} to={`/game/${game.id}`}>
-                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between p-3 sm:p-4 hover:bg-muted/50 rounded-lg transition-colors cursor-pointer gap-2">
-                      <div className="flex-1 min-w-0">
-                        <div className="font-medium text-sm sm:text-base truncate">{game.white} vs {game.black}</div>
-                        <div className="text-xs sm:text-sm text-muted-foreground">Round {game.round}</div>
+                {games?.length === 0 ? (
+                  <div className="text-center py-4 text-muted-foreground">No games uploaded yet.</div>
+                ) : (
+                  games?.map((game: any) => (
+                    <Link key={game.id} to={`/game/${game.id}`}>
+                      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between p-3 sm:p-4 hover:bg-muted/50 rounded-lg transition-colors cursor-pointer gap-2 border border-transparent hover:border-border">
+                        <div className="flex-1 min-w-0">
+                          <div className="font-medium text-sm sm:text-base truncate">
+                            <span className="text-wood font-semibold">{game.white?.name}</span> 
+                            <span className="mx-2 text-muted-foreground text-xs">vs</span> 
+                            <span className="text-primary font-semibold">{game.black?.name}</span>
+                          </div>
+                          <div className="text-xs sm:text-sm text-muted-foreground mt-1">
+                            Round {game.round_number} • {game.date ? format(new Date(game.date), "MMM d") : ""}
+                          </div>
+                        </div>
+                        <div className="font-mono font-semibold text-sm sm:text-base bg-muted px-3 py-1 rounded">
+                          {game.result}
+                        </div>
                       </div>
-                      <div className="font-semibold text-sm sm:text-base">{game.result}</div>
-                    </div>
-                  </Link>
-                ))}
+                    </Link>
+                  ))
+                )}
               </div>
             </Card>
           </TabsContent>
 
           <TabsContent value="standings">
             <Card className="p-4 sm:p-6">
-              <h3 className="text-lg sm:text-xl font-semibold mb-3 sm:mb-4">Final Standings</h3>
-              <div className="text-sm sm:text-base text-muted-foreground">Standings will be displayed here</div>
+              <h3 className="text-lg sm:text-xl font-semibold mb-3 sm:mb-4">Current Standings</h3>
+              <div className="text-sm sm:text-base text-muted-foreground text-center py-8">
+                Standings calculation coming soon in the next update.
+              </div>
             </Card>
           </TabsContent>
         </Tabs>

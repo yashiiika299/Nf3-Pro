@@ -11,6 +11,9 @@ import Upload from "./pages/Upload";
 import PlayerProfile from "./pages/PlayerProfile";
 import Auth from "./pages/Auth";
 import NotFound from "./pages/NotFound";
+import CreateTournament from "./pages/CreateTournament";
+import Players from "./pages/Players"
+import CreatePlayer from "./pages/CreatePlayer";
 
 const queryClient = new QueryClient();
 
@@ -21,6 +24,9 @@ const App = () => (
       <Sonner />
       <BrowserRouter>
         <Routes>
+          <Route path="/players" element={<Players />} />
+          <Route path="/players/new" element={<CreatePlayer />} />
+          <Route path="/tournaments/new" element={<CreateTournament />} />
           <Route path="/" element={<Home />} />
           <Route path="/tournaments" element={<Tournaments />} />
           <Route path="/tournament/:id" element={<TournamentDetail />} />
